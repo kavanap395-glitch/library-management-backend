@@ -4,120 +4,97 @@ const path = require("path");
 const { connectDB, getDB } = require("./db");
 
 const app = express();
-app.use(cors());
+
+app.use(cors({ origin: "*" }));
 app.use(express.json());
 
 // Serve frontend
 app.use(express.static(path.join(__dirname, "public")));
 
-/* =========================
-   START SERVER
-========================= */
 async function startServer() {
     await connectDB();
 
-    /* ===== DASHBOARD ===== */
+    /* DASHBOARD */
     app.get("/api/dashboard", async (req, res) => {
         const db = getDB();
-
-        const totalBooks = await db.collection("books").countDocuments();
-        const issuedBooks = await db.collection("issued").countDocuments();
-        const returnedBooks = await db.collection("returned").countDocuments();
-
-        res.json({ totalBooks, issuedBooks, returnedBooks });
+        res.json({
+            totalBooks: await db.collection("books").countDocuments(),
+            issuedBooks: await db.collection("issued").countDocuments(),
+            returnedBooks: await db.collection("returned").countDocuments()
+        });
     });
 
-    /* ===== MANAGE BOOKS ===== */
+    /* BOOKS */
     app.post("/api/books", async (req, res) => {
         const db = getDB();
-        const book = req.body;
-
-        await db.collection("books").insertOne(book);
+        await db.collection("books").insertOne(req.body);
         res.json({ message: "Book Added" });
     });
 
     app.get("/api/books", async (req, res) => {
         const db = getDB();
-        const books = await db.collection("books").find().toArray();
-        res.json(books);
+        res.json(await db.collection("books").find().toArray());
     });
 
     app.delete("/api/books/:id", async (req, res) => {
         const db = getDB();
         const { ObjectId } = require("mongodb");
-
         await db.collection("books").deleteOne({ _id: new ObjectId(req.params.id) });
-        res.json({ message: "Book Deleted" });
+        res.json({ message: "Deleted" });
     });
 
-    /* ===== ISSUE BOOK ===== */
+    /* ISSUE */
     app.post("/api/issue", async (req, res) => {
         const db = getDB();
         await db.collection("issued").insertOne(req.body);
-        res.json({ message: "Book Issued" });
+        res.json({ message: "Issued" });
     });
 
     app.get("/api/issue", async (req, res) => {
         const db = getDB();
-        const data = await db.collection("issued").find().toArray();
-        res.json(data);
+        res.json(await db.collection("issued").find().toArray());
     });
 
-    /* ===== RETURN BOOK ===== */
+    /* RETURN */
     app.post("/api/return", async (req, res) => {
         const db = getDB();
-
         let data = req.body;
 
-        // Fine calculation
         let fine = 0;
-        let returnD = new Date(data.returnDate);
-        let dueD = new Date(data.dueDate);
-
-        if (returnD > dueD) {
-            let days = Math.ceil((returnD - dueD) / (1000 * 60 * 60 * 24));
-            fine = days * 10;
+        if (new Date(data.returnDate) > new Date(data.dueDate)) {
+            fine = Math.ceil((new Date(data.returnDate) - new Date(data.dueDate)) / (1000*60*60*24)) * 10;
         }
 
         data.fine = fine;
 
         await db.collection("returned").insertOne(data);
-
-        res.json({ message: "Book Returned", fine });
+        res.json({ fine });
     });
 
     app.get("/api/return", async (req, res) => {
         const db = getDB();
-        const data = await db.collection("returned").find().toArray();
-        res.json(data);
+        res.json(await db.collection("returned").find().toArray());
     });
 
-    /* ===== REPORTS ===== */
+    /* REPORT */
     app.get("/api/reports", async (req, res) => {
         const db = getDB();
 
-        const books = await db.collection("books").countDocuments();
-        const issued = await db.collection("issued").countDocuments();
-        const returned = await db.collection("returned").countDocuments();
-
-        const returnedData = await db.collection("returned").find().toArray();
+        const returned = await db.collection("returned").find().toArray();
 
         let totalFine = 0;
-        returnedData.forEach(r => totalFine += r.fine || 0);
+        returned.forEach(r => totalFine += r.fine || 0);
 
         res.json({
-            books,
-            issued,
-            returned,
-            totalFine,
-            returnedData
+            books: await db.collection("books").countDocuments(),
+            issued: await db.collection("issued").countDocuments(),
+            returned: returned.length,
+            totalFine
         });
     });
 
-    /* ===== START SERVER ===== */
-    app.listen(3000, () => {
-        console.log("🚀 Server running on http://localhost:3000");
-    });
+    const PORT = process.env.PORT || 3000;
+    app.listen(PORT, () => console.log("🚀 Running on port " + PORT));
 }
 
 startServer();
